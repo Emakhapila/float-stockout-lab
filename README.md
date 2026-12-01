@@ -52,6 +52,7 @@ pytest
 
 - [DL-001](docs/decision_log/DL-001-business-question-and-data.md): business question and data strategy
 - [DL-002](docs/decision_log/DL-002-level-up-standard.md): what "one level up" means for this project
+- [DL-003](docs/decision_log/DL-003-calibration-targets.md): calibration targets and what the public data can and can't tell us
 
 ## Limitations
 
