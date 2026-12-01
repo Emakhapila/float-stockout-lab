@@ -53,6 +53,16 @@ pytest
 - [DL-001](docs/decision_log/DL-001-business-question-and-data.md): business question and data strategy
 - [DL-002](docs/decision_log/DL-002-level-up-standard.md): what "one level up" means for this project
 - [DL-003](docs/decision_log/DL-003-calibration-targets.md): calibration targets and what the public data can and can't tell us
+- [DL-004](docs/decision_log/DL-004-simulator-design.md): simulator design, part 1 (network, demand, float)
+
+## Run the simulator
+
+```powershell
+python -m floatlab.simulate             # simulate, print calibration report, write data/sim/<run_id>/
+python -m floatlab.simulate --no-write  # report only
+```
+
+The command exits with an error if a measured or stale calibration target is missed.
 
 ## Limitations
 
