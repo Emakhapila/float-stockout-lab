@@ -4,14 +4,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 from floatlab.schemas import AgentDay, Arm, SimulationConfig
 from floatlab.simulate import calendar
 from floatlab.simulate.__main__ import main
 from floatlab.simulate.calibration import calibration_report, format_report, must_pass
-from floatlab.simulate.engine import COLUMNS, run_simulation
+from floatlab.simulate.engine import COLUMNS, run_simulation, simulate
 from floatlab.simulate.network import build_network
-from floatlab.simulate.store import read_panel, run_id, write_panel
+from floatlab.simulate.store import read_clusters, read_panel, run_id, write_panel
 from floatlab.simulate.world import WorldParams
 
 SMALL = SimulationConfig(n_clusters=12, pre_period_days=28, experiment_days=7, seed=7)
@@ -142,3 +143,83 @@ def test_undercapitalised_world_misses_failure_target() -> None:
     df = run_simulation(SMALL, WorldParams(capital_days_mean=0.2))
     missed = {c.target.name for c in must_pass(calibration_report(df))}
     assert "baseline_cash_out_failure_rate" in missed
+
+
+# --- Time of day, trips and money (DL-005) -----------------------------------------
+
+
+def test_failures_concentrate_in_the_evening(full_panel: pd.DataFrame) -> None:
+    share = full_panel["failed_cash_outs_evening"].sum() / full_panel["failed_cash_outs"].sum()
+    assert share > WorldParams().period_volume_share[2]
+
+
+def test_closures_only_happen_on_trip_days(small_panel: pd.DataFrame) -> None:
+    no_trip = small_panel[small_panel["rebalance_trips"] == 0]
+    assert (no_trip["minutes_closed_for_trips"] == 0).all()
+    assert (no_trip["cash_outs_lost_while_closed"] == 0).all()
+
+
+def test_rural_trips_take_longer(full_panel: pd.DataFrame) -> None:
+    trips = full_panel[full_panel["rebalance_trips"] > 0]
+    per_trip = (trips["minutes_closed_for_trips"] / trips["rebalance_trips"]).groupby(
+        trips["locality"]
+    )
+    assert per_trip.mean()["rural"] > per_trip.mean()["urban"]
+
+
+def test_some_days_have_midday_emergency_trips(full_panel: pd.DataFrame) -> None:
+    assert (full_panel["rebalance_trips"] >= 2).any()
+
+
+def test_no_lost_money_without_float_failures_or_closures(full_panel: pd.DataFrame) -> None:
+    float_fail = full_panel["failed_cash_outs"] - full_panel["failed_cash_outs_downtime"]
+    clean = full_panel[(float_fail == 0) & (full_panel["cash_outs_lost_while_closed"] == 0)]
+    assert (clean["lost_fee_kes"] == 0).all() and (clean["lost_commission_kes"] == 0).all()
+    assert full_panel["lost_fee_kes"].sum() > full_panel["lost_commission_kes"].sum() > 0
+
+
+def test_payday_window_has_more_failures(full_panel: pd.DataFrame) -> None:
+    payday = pd.Series([calendar.is_payday_window(d) for d in full_panel["day"]])
+    g = full_panel.groupby(payday.to_numpy())[["failed_cash_outs", "cash_out_requests"]].sum()
+    rate = g["failed_cash_outs"] / g["cash_out_requests"]
+    assert rate[True] > rate[False]
+
+
+# --- Geography -------------------------------------------------------------------------
+
+
+def test_cluster_table_and_neighbours() -> None:
+    result = simulate(SMALL)
+    table = result.clusters
+    assert len(table) == SMALL.n_clusters
+    assert table["n_agents"].sum() == result.panel["agent_id"].nunique()
+    assert table[["x_km", "y_km"]].stack().between(0, WorldParams().region_km).all()
+    near = result.network.neighbours(radius_km=30)
+    for cid, others in near.items():
+        assert cid not in others
+        assert all(cid in near[o] for o in others)  # symmetric
+
+
+def test_urban_clusters_are_packed_closer_than_rural() -> None:
+    net = simulate(SimulationConfig(seed=3), WorldParams()).network
+    xy = net.cluster_xy_km
+    dist = np.sqrt(((xy[:, None, :] - xy[None, :, :]) ** 2).sum(-1))
+    np.fill_diagonal(dist, np.inf)
+    nearest = dist.min(axis=1)
+    loc = net.cluster_locality_code
+    assert nearest[loc == 0].mean() < nearest[loc == 2].mean()
+
+
+def test_store_writes_cluster_table(tmp_path: Path) -> None:
+    result = simulate(SMALL)
+    folder = write_panel(result.panel, SMALL, WorldParams(), tmp_path, result.clusters)
+    pd.testing.assert_frame_equal(read_clusters(folder), result.clusters)
+
+
+def test_world_params_validation() -> None:
+    with pytest.raises(ValidationError, match="sum to 1"):
+        WorldParams(period_volume_share=(0.5, 0.5, 0.5))
+    with pytest.raises(ValidationError, match="align"):
+        WorldParams(period_minutes=(240, 240))
+    with pytest.raises(ValidationError, match="emergency_threshold"):
+        WorldParams(emergency_threshold=0.3)

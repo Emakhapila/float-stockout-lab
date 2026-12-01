@@ -21,6 +21,7 @@ from floatlab.simulate.world import WorldParams
 
 DEFAULT_ROOT = Path("data/sim")
 PANEL_FILE = "agent_day.parquet"
+CLUSTERS_FILE = "clusters.parquet"
 MANIFEST_FILE = "manifest.json"
 
 
@@ -39,13 +40,16 @@ def write_panel(
     config: SimulationConfig,
     world: WorldParams,
     root: Path = DEFAULT_ROOT,
+    clusters: pd.DataFrame | None = None,
 ) -> Path:
-    """Write the panel and a manifest. Refuses to overwrite an existing run."""
+    """Write the panel, optional cluster table and a manifest. Never overwrites a run."""
     folder = root / run_id(config, world)
     if folder.exists():
         raise FileExistsError(f"{folder} already exists; runs are never overwritten")
     folder.mkdir(parents=True)
     df.to_parquet(folder / PANEL_FILE, index=False)
+    if clusters is not None:
+        clusters.to_parquet(folder / CLUSTERS_FILE, index=False)
     manifest = {
         "run_id": folder.name,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -62,3 +66,7 @@ def write_panel(
 
 def read_panel(folder: Path) -> pd.DataFrame:
     return pd.read_parquet(folder / PANEL_FILE)
+
+
+def read_clusters(folder: Path) -> pd.DataFrame:
+    return pd.read_parquet(folder / CLUSTERS_FILE)

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from floatlab.schemas import SimulationConfig
 from floatlab.simulate.calibration import calibration_report, format_report, must_pass
-from floatlab.simulate.engine import run_simulation
+from floatlab.simulate.engine import simulate
 from floatlab.simulate.store import DEFAULT_ROOT, run_id, write_panel
 from floatlab.simulate.world import WorldParams
 
@@ -28,12 +28,13 @@ def main(argv: list[str] | None = None) -> int:
 
     config = SimulationConfig(n_clusters=args.clusters, seed=args.seed)
     world = WorldParams()
-    df = run_simulation(config, world)
+    result = simulate(config, world)
+    df = result.panel
     checks = calibration_report(df)
     print(f"run {run_id(config, world)}: {len(df):,} agent-days")
     print(format_report(checks))
     if not args.no_write:
-        print(f"written to {write_panel(df, config, world, args.out)}")
+        print(f"written to {write_panel(df, config, world, args.out, result.clusters)}")
     failed = must_pass(checks)
     if failed:
         print(f"{len(failed)} target(s) missed", file=sys.stderr)

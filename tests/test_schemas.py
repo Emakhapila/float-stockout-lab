@@ -21,8 +21,13 @@ def _row(**overrides: object) -> AgentDay:
         "failed_cash_outs_downtime": 1,
         "cash_in_requests": 18,
         "failed_cash_ins": 0,
+        "failed_cash_outs_evening": 2,
         "alert_sent": True,
         "rebalance_trips": 1,
+        "minutes_closed_for_trips": 40,
+        "cash_outs_lost_while_closed": 1,
+        "lost_fee_kes": 81,
+        "lost_commission_kes": 30,
     }
     base.update(overrides)
     return AgentDay.model_validate(base)
@@ -34,7 +39,12 @@ def test_valid_row_and_failure_rate() -> None:
 
 def test_failure_rate_is_none_without_requests() -> None:
     assert (
-        _row(cash_out_requests=0, failed_cash_outs=0, failed_cash_outs_downtime=0).failure_rate
+        _row(
+            cash_out_requests=0,
+            failed_cash_outs=0,
+            failed_cash_outs_downtime=0,
+            failed_cash_outs_evening=0,
+        ).failure_rate
         is None
     )
 
@@ -52,6 +62,16 @@ def test_downtime_failures_are_a_subset() -> None:
 def test_failed_cash_ins_cannot_exceed_requests() -> None:
     with pytest.raises(ValidationError, match="failed_cash_ins"):
         _row(failed_cash_ins=19)
+
+
+def test_evening_failures_are_a_subset() -> None:
+    with pytest.raises(ValidationError, match="evening cannot exceed"):
+        _row(failed_cash_outs_evening=4)
+
+
+def test_closure_needs_a_trip() -> None:
+    with pytest.raises(ValidationError, match="requires a rebalancing trip"):
+        _row(rebalance_trips=0)
 
 
 def test_control_never_alerted() -> None:
