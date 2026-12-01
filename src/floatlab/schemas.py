@@ -53,6 +53,11 @@ class AgentDay(_Frozen):
     cash_out_requests: int = Field(ge=0)
     cash_out_requested_kes: int = Field(ge=0)
     failed_cash_outs: int = Field(ge=0, description="Requests the agent could not serve")
+    failed_cash_outs_downtime: int = Field(
+        ge=0, description="Subset of failed_cash_outs caused by system downtime, not float"
+    )
+    cash_in_requests: int = Field(ge=0)
+    failed_cash_ins: int = Field(ge=0, description="Cash-ins refused for lack of e-float")
     alert_sent: bool
     rebalance_trips: int = Field(ge=0)
 
@@ -60,6 +65,10 @@ class AgentDay(_Frozen):
     def _check_consistency(self) -> AgentDay:
         if self.failed_cash_outs > self.cash_out_requests:
             raise ValueError("failed_cash_outs cannot exceed cash_out_requests")
+        if self.failed_cash_outs_downtime > self.failed_cash_outs:
+            raise ValueError("failed_cash_outs_downtime cannot exceed failed_cash_outs")
+        if self.failed_cash_ins > self.cash_in_requests:
+            raise ValueError("failed_cash_ins cannot exceed cash_in_requests")
         if self.alert_sent and self.arm is Arm.CONTROL:
             raise ValueError("control agents never receive alerts")
         return self
@@ -85,10 +94,11 @@ class SimulationConfig(_Frozen):
     agents_per_cluster_max: int = Field(default=15, ge=1)
     locality_shares: dict[Locality, float] = Field(
         default_factory=lambda: {
-            Locality.URBAN: 0.35,
+            Locality.URBAN: 0.45,
             Locality.PERI_URBAN: 0.30,
-            Locality.RURAL: 0.35,
-        }
+            Locality.RURAL: 0.25,  # assumption, see DL-003
+        },
+        description="Share of clusters by locality; agents per cluster share one distribution",
     )
     start_day: date = date(2025, 1, 1)
     pre_period_days: int = Field(default=365, ge=28, description="History for forecast/CUPAC")

@@ -18,6 +18,9 @@ def _row(**overrides: object) -> AgentDay:
         "cash_out_requests": 20,
         "cash_out_requested_kes": 60_000,
         "failed_cash_outs": 3,
+        "failed_cash_outs_downtime": 1,
+        "cash_in_requests": 18,
+        "failed_cash_ins": 0,
         "alert_sent": True,
         "rebalance_trips": 1,
     }
@@ -30,12 +33,25 @@ def test_valid_row_and_failure_rate() -> None:
 
 
 def test_failure_rate_is_none_without_requests() -> None:
-    assert _row(cash_out_requests=0, failed_cash_outs=0).failure_rate is None
+    assert (
+        _row(cash_out_requests=0, failed_cash_outs=0, failed_cash_outs_downtime=0).failure_rate
+        is None
+    )
 
 
 def test_failed_cannot_exceed_requests() -> None:
     with pytest.raises(ValidationError, match="cannot exceed"):
         _row(failed_cash_outs=21)
+
+
+def test_downtime_failures_are_a_subset() -> None:
+    with pytest.raises(ValidationError, match="downtime cannot exceed"):
+        _row(failed_cash_outs_downtime=4)
+
+
+def test_failed_cash_ins_cannot_exceed_requests() -> None:
+    with pytest.raises(ValidationError, match="failed_cash_ins"):
+        _row(failed_cash_ins=19)
 
 
 def test_control_never_alerted() -> None:
