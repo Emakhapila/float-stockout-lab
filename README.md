@@ -54,6 +54,7 @@ pytest
 - [DL-002](docs/decision_log/DL-002-level-up-standard.md): what "one level up" means for this project
 - [DL-003](docs/decision_log/DL-003-calibration-targets.md): calibration targets and what the public data can and can't tell us
 - [DL-004](docs/decision_log/DL-004-simulator-design.md): simulator design, part 1 (network, demand, float)
+- [DL-005](docs/decision_log/DL-005-time-of-day-trips-money-geography.md): time of day, trip costs, money and geography
 
 ## Run the simulator
 

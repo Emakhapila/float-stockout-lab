@@ -56,10 +56,23 @@ class AgentDay(_Frozen):
     failed_cash_outs_downtime: int = Field(
         ge=0, description="Subset of failed_cash_outs caused by system downtime, not float"
     )
+    failed_cash_outs_evening: int = Field(
+        ge=0, description="Subset of failed_cash_outs in the evening period (15:00-19:00)"
+    )
     cash_in_requests: int = Field(ge=0)
     failed_cash_ins: int = Field(ge=0, description="Cash-ins refused for lack of e-float")
     alert_sent: bool
     rebalance_trips: int = Field(ge=0)
+    minutes_closed_for_trips: int = Field(ge=0)
+    # Ground truth only: customers who found the shop closed never reach the
+    # operator's logs, so the analysis must not use these two columns directly.
+    cash_outs_lost_while_closed: int = Field(ge=0)
+    lost_fee_kes: int = Field(
+        ge=0, description="Withdrawal fees foregone on float failures and closures (operator)"
+    )
+    lost_commission_kes: int = Field(
+        ge=0, description="Agent commission foregone on float failures and closures"
+    )
 
     @model_validator(mode="after")
     def _check_consistency(self) -> AgentDay:
@@ -67,6 +80,10 @@ class AgentDay(_Frozen):
             raise ValueError("failed_cash_outs cannot exceed cash_out_requests")
         if self.failed_cash_outs_downtime > self.failed_cash_outs:
             raise ValueError("failed_cash_outs_downtime cannot exceed failed_cash_outs")
+        if self.failed_cash_outs_evening > self.failed_cash_outs:
+            raise ValueError("failed_cash_outs_evening cannot exceed failed_cash_outs")
+        if self.rebalance_trips == 0 and self.minutes_closed_for_trips > 0:
+            raise ValueError("minutes_closed_for_trips requires a rebalancing trip")
         if self.failed_cash_ins > self.cash_in_requests:
             raise ValueError("failed_cash_ins cannot exceed cash_in_requests")
         if self.alert_sent and self.arm is Arm.CONTROL:
