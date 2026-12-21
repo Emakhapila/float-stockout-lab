@@ -32,19 +32,24 @@ COMMITMENT_FILE = "COMMITMENT.sha256"
 
 
 def draw_true_params(rng: np.random.Generator) -> TrueParams:
-    """Draw ground truth from deliberately wide priors.
+    """Draw agent and customer behaviour from deliberately wide priors (DL-006).
 
-    A null effect is possible on purpose: about 20% of draws have no effect,
-    so the analyst cannot assume there is something to find.
+    A null effect is possible on purpose: about 20% of draws have agents who
+    ignore every alert, so the analyst cannot assume there is something to find.
+    Rural compliance can be lower or higher than urban; novelty may or may not
+    be present.
     """
     null_effect = rng.random() < 0.20
-    relative_effect = 0.0 if null_effect else float(rng.uniform(-0.40, 0.05))
+    compliance = 0.0 if null_effect else float(rng.uniform(0.15, 0.80))
+    rural_multiplier = float(rng.uniform(0.3, 1.2))
     novelty = rng.random() < 0.5
+    half_life = float(rng.uniform(7, 28))
+    floor = float(rng.uniform(0.3, 0.8))
     return TrueParams(
-        relative_effect=round(relative_effect, 4),
-        rural_effect_multiplier=round(float(rng.uniform(0.0, 1.5)), 4),
-        icc=round(float(rng.uniform(0.02, 0.20)), 4),
-        novelty_half_life_days=round(float(rng.uniform(7, 28)), 2) if novelty else None,
+        compliance=round(compliance, 4),
+        rural_compliance_multiplier=round(rural_multiplier, 4),
+        novelty_half_life_days=round(half_life, 2) if novelty else None,
+        novelty_floor=round(floor, 4) if novelty else 1.0,
         spillover_share=round(float(rng.uniform(0.0, 0.5)), 4),
     )
 

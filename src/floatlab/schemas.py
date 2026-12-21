@@ -63,6 +63,10 @@ class AgentDay(_Frozen):
     failed_cash_ins: int = Field(ge=0, description="Cash-ins refused for lack of e-float")
     alert_sent: bool
     rebalance_trips: int = Field(ge=0)
+    # Ground truth only (DL-006): the operator sees alerts and trips, not intent,
+    # and cannot tell a walked-over customer from a regular one.
+    alert_acted_on: bool
+    spillover_cash_outs_received: int = Field(ge=0)
     minutes_closed_for_trips: int = Field(ge=0)
     # Ground truth only: customers who found the shop closed never reach the
     # operator's logs, so the analysis must not use these two columns directly.
@@ -88,6 +92,10 @@ class AgentDay(_Frozen):
             raise ValueError("failed_cash_ins cannot exceed cash_in_requests")
         if self.alert_sent and self.arm is Arm.CONTROL:
             raise ValueError("control agents never receive alerts")
+        if self.alert_acted_on and not self.alert_sent:
+            raise ValueError("alert_acted_on requires alert_sent")
+        if self.spillover_cash_outs_received > self.cash_out_requests:
+            raise ValueError("spillover_cash_outs_received cannot exceed cash_out_requests")
         return self
 
     @property
@@ -132,22 +140,44 @@ class SimulationConfig(_Frozen):
 
 
 class TrueParams(_Frozen):
-    """The ground truth the analysis must recover.
+    """How agents and customers really respond to alerts: the sealed ground truth.
 
-    Drawn at random, written to sealed/true_params.json and committed only
-    as a SHA-256 hash until the pre-registered analysis has run.
+    Drawn at random, written to sealed/true_params.json and committed only as
+    a SHA-256 hash until the pre-registered analysis has run (DL-006).
+
+    These are behaviours, not a target effect size. The true effect on the
+    failure rate is whatever these behaviours produce, measured by re-running
+    the same world with and without alerts (``floatlab.simulate.truth``).
     """
 
-    relative_effect: float = Field(
-        ge=-1.0, le=1.0, description="Relative change in failure rate (negative = fewer failures)"
+    compliance: float = Field(
+        ge=0.0, le=1.0, description="Chance an alerted agent acts on the alert (0 = null effect)"
     )
-    rural_effect_multiplier: float = Field(
-        ge=0.0, le=3.0, description="Rural effect = relative_effect * this"
+    rural_compliance_multiplier: float = Field(
+        ge=0.0, le=2.0, description="Rural compliance = compliance x this (capped at 1)"
     )
-    icc: float = Field(gt=0.0, lt=1.0, description="Intra-cluster correlation of failure rate")
     novelty_half_life_days: float | None = Field(
-        default=None, gt=0.0, description="None = no novelty decay"
+        default=None, gt=0.0, description="None = compliance does not fade"
+    )
+    novelty_floor: float = Field(
+        default=1.0, ge=0.0, le=1.0, description="Long-run share of initial compliance"
     )
     spillover_share: float = Field(
-        ge=0.0, le=1.0, description="Share of failed demand that moves to a nearby agent"
+        ge=0.0,
+        le=1.0,
+        description="Share of turned-away cash-out customers who try another nearby agent",
     )
+
+    @model_validator(mode="after")
+    def _check_novelty(self) -> TrueParams:
+        if self.novelty_half_life_days is None and self.novelty_floor != 1.0:
+            raise ValueError("novelty_floor needs novelty_half_life_days")
+        return self
+
+    def compliance_on(self, day_index: int, rural: bool) -> float:
+        """Compliance ``day_index`` days after the experiment starts."""
+        base = self.compliance * (self.rural_compliance_multiplier if rural else 1.0)
+        if self.novelty_half_life_days is not None:
+            decay = 0.5 ** (day_index / self.novelty_half_life_days)
+            base *= self.novelty_floor + (1.0 - self.novelty_floor) * decay
+        return min(base, 1.0)

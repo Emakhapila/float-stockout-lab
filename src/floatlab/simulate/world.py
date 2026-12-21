@@ -86,6 +86,17 @@ class WorldParams(BaseModel):
     urban_spread_km: float = Field(default=3.0, gt=0, description="Urban clusters around a town")
     peri_urban_spread_km: float = Field(default=12.0, gt=0)
 
+    # --- Spillover (DL-006). How many customers walk over is sealed; where they go is not.
+    spillover_radius_km: float = Field(
+        default=8.0, gt=0, description="Neighbouring clusters a customer may walk or ride to"
+    )
+    cross_cluster_spill_share: float = Field(
+        default=0.3,
+        ge=0,
+        le=1,
+        description="Of customers who try elsewhere, share who go to a neighbouring cluster",
+    )
+
     # --- Time of day (assumptions; DL-005) ---------------------------------------
     period_names: tuple[str, ...] = ("morning", "midday", "evening")
     period_minutes: tuple[int, ...] = (240, 240, 240)  # 07-11, 11-15, 15-19

@@ -28,6 +28,8 @@ def _row(**overrides: object) -> AgentDay:
         "cash_outs_lost_while_closed": 1,
         "lost_fee_kes": 81,
         "lost_commission_kes": 30,
+        "alert_acted_on": True,
+        "spillover_cash_outs_received": 2,
     }
     base.update(overrides)
     return AgentDay.model_validate(base)
@@ -44,6 +46,7 @@ def test_failure_rate_is_none_without_requests() -> None:
             failed_cash_outs=0,
             failed_cash_outs_downtime=0,
             failed_cash_outs_evening=0,
+            spillover_cash_outs_received=0,
         ).failure_rate
         is None
     )
@@ -107,4 +110,35 @@ def test_simulation_config_rejects_bad_cluster_sizes() -> None:
 
 def test_true_params_bounds() -> None:
     with pytest.raises(ValidationError):
-        TrueParams(relative_effect=0.1, rural_effect_multiplier=1.0, icc=1.0, spillover_share=0.1)
+        TrueParams(compliance=1.5, rural_compliance_multiplier=1.0, spillover_share=0.1)
+
+
+def test_novelty_floor_needs_half_life() -> None:
+    with pytest.raises(ValidationError, match="novelty_floor"):
+        TrueParams(
+            compliance=0.5, rural_compliance_multiplier=1.0, spillover_share=0.1, novelty_floor=0.5
+        )
+
+
+def test_compliance_fades_to_floor_and_is_capped() -> None:
+    p = TrueParams(
+        compliance=0.8,
+        rural_compliance_multiplier=1.5,
+        novelty_half_life_days=10,
+        novelty_floor=0.5,
+        spillover_share=0.0,
+    )
+    assert p.compliance_on(0, rural=False) == pytest.approx(0.8)
+    assert p.compliance_on(10, rural=False) == pytest.approx(0.8 * 0.75)
+    assert p.compliance_on(10_000, rural=False) == pytest.approx(0.4)
+    assert p.compliance_on(0, rural=True) == 1.0  # 1.2 capped
+
+
+def test_acted_on_requires_alert() -> None:
+    with pytest.raises(ValidationError, match="requires alert_sent"):
+        _row(alert_sent=False, alert_acted_on=True)
+
+
+def test_spillover_received_within_requests() -> None:
+    with pytest.raises(ValidationError, match="spillover_cash_outs_received"):
+        _row(spillover_cash_outs_received=99)
